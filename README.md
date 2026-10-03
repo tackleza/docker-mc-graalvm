@@ -65,6 +65,43 @@ docker run -d \
   tackleza/mc-graalvm java -Xmx4G -Xms2G -jar paper.jar
 ```
 
+## Timezone
+
+All supported tags include timezone data (`tzdata`) and default to **UTC**.
+Set the `TZ` environment variable to a valid IANA timezone name to select another
+zone. For Thailand, use `Asia/Bangkok` (UTC+07:00).
+
+### Docker example: Bangkok / Thailand
+
+```bash
+docker run -d \
+  --restart=unless-stopped \
+  -e TZ=Asia/Bangkok \
+  -v ./data:/home/mc \
+  -p 25565:25565 \
+  tackleza/mc-graalvm:25-almalinux java -Xmx4G -Xms2G -jar paper.jar
+```
+
+### Docker Compose example
+
+```yaml
+services:
+  minecraft:
+    image: tackleza/mc-graalvm:25-almalinux
+    environment:
+      TZ: Asia/Bangkok
+    volumes:
+      - ./data:/home/mc
+    ports:
+      - "25565:25565"
+    command: ["java", "-Xmx4G", "-Xms2G", "-jar", "paper.jar"]
+```
+
+`TZ` sets the default timezone for OS tools and Java. An explicit Java option such
+as `-Duser.timezone=UTC` overrides the JVM default; application-specific timezone
+settings may also override it. Recreate the container after changing its `TZ`
+environment variable.
+
 ## Important Notes
 
 - **Mount your data to `/home/mc`** — always mount a volume to `./data:/home/mc` so your server world and configs persist.
