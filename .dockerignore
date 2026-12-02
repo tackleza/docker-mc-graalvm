@@ -1,0 +1,7 @@
+.git
+.github
+.scratch
+tests
+__pycache__
+.published-inputs*
+.digest

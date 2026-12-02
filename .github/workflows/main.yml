@@ -4,70 +4,51 @@ on:
   push:
   workflow_dispatch:
   schedule:
-    - cron: '0 0 */10 * *'  # Run every 10 days at midnight UTC
+    - cron: '0 0 */10 * *'
+
+concurrency:
+  group: docker-mc-graalvm-builder-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   check-and-build:
     runs-on: ubuntu-latest
-    outputs:
-      build_needed: ${{ steps.check.outputs.build_needed }}
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Cache previous digest
-        id: cache-digest
-        uses: actions/cache@v4
+      - name: Test build and input failure paths
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Restore last published inputs
+        uses: actions/cache/restore@v4
         with:
-          path: .digest
-          key: base-digest-${{ runner.os }}
+          path: .published-inputs
+          key: mc-graalvm-inputs-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            base-digest-
+            mc-graalvm-inputs-v1-${{ runner.os }}-${{ github.ref_name }}-
 
-      - name: Pull latest tackleza/graalvm:latest image and get digest
+      - name: Check all published bases and build sources
         id: check
-        run: |
-          LATEST_IMAGE=tackleza/graalvm:latest
-
-          echo "Checking latest digest from: $LATEST_IMAGE"
-          DIGEST=$(docker pull "$LATEST_IMAGE" | grep Digest | awk '{print $2}')
-
-          echo "Latest digest: $DIGEST"
-          echo "digest=$DIGEST" >> $GITHUB_OUTPUT
-
-          if [ -f .digest ]; then
-            echo "Found cached .digest file. Comparing with latest..."
-            if grep -q "$DIGEST" .digest; then
-              echo "[INFO] Base image unchanged. Skipping Docker build."
-              echo "build_needed=false" >> "$GITHUB_OUTPUT"
-            else
-              echo "[INFO] Base image updated. Proceeding with Docker build."
-              echo "build_needed=true" >> "$GITHUB_OUTPUT"
-            fi
-          else
-            echo "[INFO] No digest cache found. Forcing build."
-            echo "build_needed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Save new digest to file
-        if: steps.check.outputs.build_needed == 'true'
-        run: echo "${{ steps.check.outputs.digest }}" > .digest
-
-  build-docker-images:
-    needs: check-and-build
-    if: needs.check-and-build.outputs.build_needed == 'true'
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+        run: sh .github/check-inputs.sh
 
       - name: Docker login
-        run: echo "${{ secrets.DOCKER_HUB_TOKEN }}" | docker login -u tackleza --password-stdin
+        if: steps.check.outputs.build_needed == 'true'
+        env:
+          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
+        run: printf '%s' "$DOCKER_HUB_TOKEN" | docker login -u tackleza --password-stdin
 
-      - name: Build & Push MC Graalvm Docker Images
-        run: |
-          echo "[INFO] Starting Docker image build. Base image was updated."
-          sh build-all.sh
-          echo "[INFO] Docker build and push completed."
+      - name: Build, verify and push images
+        if: steps.check.outputs.build_needed == 'true'
+        run: sh build-all.sh
+
+      - name: Record successfully published inputs
+        if: steps.check.outputs.build_needed == 'true'
+        run: mv .published-inputs.current .published-inputs
+
+      - name: Save published inputs
+        if: steps.check.outputs.build_needed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .published-inputs
+          key: mc-graalvm-inputs-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
